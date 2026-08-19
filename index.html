@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Котик против Злой Слизни</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #1a0f0a;
+            font-family: 'Arial', sans-serif;
+            user-select: none;
+        }
+        
+        #gameContainer {
+            position: relative;
+            border: 4px solid #8B6914;
+            border-radius: 10px;
+            box-shadow: 0 0 30px rgba(139, 69, 19, 0.5);
+        }
+        
+        canvas {
+            display: block;
+            background: #8B5A2B;
+            cursor: none;
+        }
+        
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 14px;
+            pointer-events: none;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+        }
+        
+        #ui div {
+            background: rgba(50, 30, 20, 0.7);
+            padding: 5px 10px;
+            margin: 3px 0;
+            border-radius: 5px;
+            backdrop-filter: blur(5px);
+        }
+        
+        #controls {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 14px;
+            background: rgba(50, 30, 20, 0.8);
+            padding: 8px 20px;
+            border-radius: 20px;
+            backdrop-filter: blur(5px);
+            pointer-events: none;
+            white-space: nowrap;
+        }
+        
+        #gameOver, #victory {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            background: rgba(0,0,0,0.8);
+            color: white;
+            font-size: 36px;
+            pointer-events: none;
+        }
+        
+        #gameOver .sub, #victory .sub {
+            font-size: 24px;
+            margin-top: 20px;
+        }
+        
+        #gameOver .restart, #victory .restart {
+            font-size: 18px;
+            margin-top: 20px;
+            color: #FFD700;
+            animation: blink 1s infinite;
+        }
+        
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+        
+        #warning {
+            position: absolute;
+            top: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: red;
+            font-size: 32px;
+            font-weight: bold;
+            display: none;
+            text-shadow: 0 0 20px rgba(255,0,0,0.8);
+            animation: blink 0.5s infinite;
+            pointer-events: none;
+        }
+        
+        @media (max-width: 820px) {
+            canvas {
+                width: 100%;
+                height: auto;
+            }
+            #controls {
+                font-size: 12px;
+                padding: 5px 15px;
+                white-space: normal;
+                text-align: center;
+                bottom: 5px;
+            }
+            #ui {
+                font-size: 12px;
+            }
+            #ui div {
+                padding: 3px 8px;
+                margin: 2px 0;
+            }
+            #warning {
+                font-size: 24px;
+                top: 60px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        
+        <div id="ui">
+            <div>❤️ Здоровье: <span id="health">100</span></div>
+            <div>⏱️ Время: <span id="time">0</span>с</div>
+            <div>🏃 Уклонений: <span id="dodges">0</span></div>
+        </div>
+        
+        <div id="warning">⚠️ ОПАСНОСТЬ! ⚠️</div>
+        
+        <div id="controls">
+            WASD - движение | SPACE - рывок | R - рестарт
+        </div>
+        
+        <div id="gameOver">
+            <div>💀 КОТИК ПОПАЛСЯ!</div>
+            <div class="sub">Вы продержались: <span id="finalTime">0</span> секунд</div>
+            <div class="restart">Нажмите R для новой игры</div>
+        </div>
+        
+        <div id="victory">
+            <div>🎉 КОТИК ПОБЕДИЛ!</div>
+            <div class="sub">Время выживания: <span id="victoryTime">0</span>с | Уклонений: <span id="victoryDodges">0</span></div>
+            <div class="restart">Нажмите R для новой игры</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const WIDTH = 800;
+        const HEIGHT = 600;
+
+        // DOM элементы
+        const healthSpan = document.getElementById('health');
+        const timeSpan = document.getElementById('time');
+        const dodgesSpan = document.getElementById('dodges');
+        const warningDiv = document.getElementById('warning');
+        const gameOverDiv = document.getElementById('gameOver');
+        const victoryDiv = document.getElementById('victory');
+        const finalTimeSpan = document.getElementById('finalTime');
+        const victoryTimeSpan = document.getElementById('victoryTime');
+        const victoryDodgesSpan = document.getElementById('victoryDodges');
+
+        // Класс Котик
+        class Cat {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 35;
+                this.height = 35;
+                this.speed = 5;
+                this.health = 100;
+                this.maxHealth = 100;
+                this.direction = 'right';
+                this.invincible = 0;
+                this.dashCooldown = 0;
+                this.dashTimer = 0;
+                this.isDashing = false;
+                this.dashSpeed = 15;
+                this.dx = 0;
+                this.dy = 0;
+                this.animationFrame = 0;
+                this.keys = {};
+            }
+
+            move(keys) {
+                this.keys = keys;
+                
+                if (this.isDashing) {
+                    this.x += this.dx * this.dashSpeed;
+                    this.y += this.dy * this.dashSpeed;
+                    this.dashTimer--;
+                    if (this.dashTimer <= 0) {
+                        this.isDashing = false;
+                    }
+                } else {
+                    let dx = 0, dy = 0;
+                    if (keys['ArrowLeft'] || keys['KeyA']) {
+                        dx = -this.speed;
+                        this.direction = 'left';
+                    }
+                    if (keys['ArrowRight'] || keys['KeyD']) {
+                        dx = this.speed;
+                        this.direction = 'right';
+                    }
+                    if (keys['ArrowUp'] || keys['KeyW']) {
+                        dy = -this.speed;
+                    }
+                    if (keys['ArrowDown'] || keys['KeyS']) {
+                        dy = this.speed;
+                    }
+                    
+                    if (dx !== 0 && dy !== 0) {
+                        dx *= 0.707;
+                        dy *= 0.707;
+                    }
+                    
+                    this.dx = dx;
+                    this.dy = dy;
+                    
+                    if (this.x + dx >= 0 && this.x + dx <= WIDTH - this.width) {
+                        this.x += dx;
+                    }
+                    if (this.y + dy >= 0 && this.y + dy <= HEIGHT - this.height) {
+                        this.y += dy;
+                    }
+                    
+                    if (dx !== 0 || dy !== 0) {
+                        this.animationFrame += 0.2;
+                    }
+                }
+                
+                if (this.invincible > 0) this.invincible--;
+                if (this.dashCooldown > 0) this.dashCooldown--;
+            }
+
+            dash() {
+                if (this.dashCooldown <= 0 && !this.isDashing) {
+                    this.isDashing = true;
+                    this.dashTimer = 10;
+                    this.dashCooldown = 60;
+                }
+            }
+
+            draw(ctx) {
+                if (this.invincible > 0 && this.invincible % 6 < 3) return;
+                
+                const bodyColor = '#FFA500';
+                const bellyColor = '#FFC8A0';
+                
+                // Тело
+                ctx.fillStyle = bodyColor;
+                ctx.beginPath();
+                ctx.ellipse(this.x + this.width/2, this.y + 8 + (this.height-8)/2, 
+                           this.width/2, (this.height-8)/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = bellyColor;
+                ctx.beginPath();
+                ctx.ellipse(this.x + this.width/2, this.y + 12 + (this.height-18)/2, 
+                           (this.width-10)/2, (this.height-18)/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Голова
+                const headX = this.direction === 'right' ? this.x + this.width - 5 : this.x - 15;
+                ctx.fillStyle = bodyColor;
+                ctx.beginPath();
+                ctx.arc(headX + 10, this.y + 8, 14, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Уши
+                ctx.fillStyle = bodyColor;
+                if (this.direction === 'right') {
+                    ctx.beginPath();
+                    ctx.moveTo(headX + 5, this.y - 2);
+                    ctx.lineTo(headX + 15, this.y - 12);
+                    ctx.lineTo(headX + 20, this.y + 3);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.moveTo(headX + 15, this.y - 2);
+                    ctx.lineTo(headX + 25, this.y - 12);
+                    ctx.lineTo(headX + 30, this.y + 3);
+                    ctx.fill();
+                } else {
+                    ctx.beginPath();
+                    ctx.moveTo(headX - 5, this.y - 2);
+                    ctx.lineTo(headX + 5, this.y - 12);
+                    ctx.lineTo(headX + 10, this.y + 3);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.moveTo(headX + 5, this.y - 2);
+                    ctx.lineTo(headX + 15, this.y - 12);
+                    ctx.lineTo(headX + 20, this.y + 3);
+                    ctx.fill();
+                }
+                
+                // Глаза
+                const eyeOff = this.direction === 'right' ? 5 : -5;
+                ctx.fillStyle = 'white';
+                ctx.beginPath();
+                ctx.arc(headX + 8 + eyeOff, this.y + 6, 6, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(headX + 18 + eyeOff, this.y + 6, 6, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.fillStyle = 'black';
+                ctx.beginPath();
+                ctx.arc(headX + 10 + eyeOff, this.y + 7, 4, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(headX + 20 + eyeOff, this.y + 7, 4, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Зрачки (испуганные)
+                ctx.fillStyle = 'black';
+                ctx.beginPath();
+                ctx.arc(headX + 10 + eyeOff, this.y + 7, 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.arc(headX + 20 + eyeOff, this.y + 7, 2, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Нос
+                ctx.fillStyle = '#FF6464';
+                ctx.beginPath();
+                ctx.arc(headX + 14 + eyeOff/2, this.y + 11, 3, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Усы
+                ctx.strokeStyle = 'black';
+                ctx.lineWidth = 1;
+                for (let i = -1; i <= 1; i+=2) {
+                    ctx.beginPath();
+                    ctx.moveTo(headX + 5 + eyeOff, this.y + 10 + i*4);
+                    ctx.lineTo(headX - 10 + eyeOff, this.y + 6 + i*7);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.moveTo(headX + 25 + eyeOff, this.y + 10 + i*4);
+                    ctx.lineTo(headX + 35 + eyeOff, this.y + 6 + i*7);
+                    ctx.stroke();
+                }
+                
+                // Хвост
+                ctx.strokeStyle = bodyColor;
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.moveTo(this.x + 10, this.y + this.height - 5);
+                ctx.lineTo(this.x - 10, this.y + this.height - 10);
+                ctx.lineTo(this.x - 20, this.y + this.height - 20);
+                ctx.lineTo(this.x - 15, this.y + this.height - 30);
+                ctx.stroke();
+                
+                // Лапки
+                ctx.fillStyle = bodyColor;
+                for (let i = 0; i < 2; i++) {
+                    const offset = 3 * Math.sin(this.animationFrame * 2 + i);
+                    ctx.beginPath();
+                    ctx.ellipse(this.x + 5 + i*20, this.y + this.height - 8 + offset, 5, 4, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                // Полоска здоровья
+                const barWidth = 40;
+                const barHeight = 5;
+                const healthPercent = this.health / this.maxHealth;
+                ctx.fillStyle = 'red';
+                ctx.fillRect(this.x, this.y - 10, barWidth, barHeight);
+                ctx.fillStyle = 'green';
+                ctx.fillRect(this.x, this.y - 10, barWidth * healthPercent, barHeight);
+                
+                // Индикатор рывка
+                if (this.dashCooldown > 0) {
+                    ctx.fillStyle = '#666';
+                    ctx.fillRect(this.x, this.y - 17, barWidth, 4);
+                    ctx.fillStyle = 'yellow';
+                    ctx.fillRect(this.x, this.y - 17, barWidth * (1 - this.dashCooldown/60), 4);
+                } else {
+                    ctx.fillStyle = 'yellow';
+                    ctx.fillRect(this.x, this.y - 17, barWidth, 4);
+                    ctx.fillStyle = 'yellow';
+                    ctx.font = '10px Arial';
+                    ctx.fillText('РЫВОК', this.x + 2, this.y - 22);
+                }
+            }
+            
+            getRect() {
+                return {x: this.x, y: this.y, width: this.width, height: this.height};
+            }
+        }
+
+        // Класс Босс Слизь
+        class BossSlime {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.width = 80;
+                this.height = 80;
+                this.baseSpeed = 2.0;
+                this.speed = this.baseSpeed;
+                this.health = 300;
+                this.maxHealth = 300;
+                this.pulse = 0;
+                this.attackCooldown = 0;
+                this.angry = false;
+                this.particles = [];
+                this.distance = 0;
+            }
+
+            update(player) {
+                this.pulse += 0.03;
+                
+                if (this.health < this.maxHealth * 0.5) {
+                    this.angry = true;
+                    this.baseSpeed = 2.8;
+                }
+                if (this.health < this.maxHealth * 0.2) {
+                    this.baseSpeed = 3.5;
+                }
+                
+                const dx = player.x - this.x;
+                const dy = player.y - this.y;
+                this.distance = Math.sqrt(dx*dx + dy*dy);
+                
+                if (this.distance > 0) {
+                    const speedMult = 1 + (this.distance / 500) * 0.5;
+                    this.speed = this.baseSpeed * Math.min(speedMult, 2.0);
+                    
+                    const mx = (dx / this.distance) * this.speed;
+                    const my = (dy / this.distance) * this.speed;
+                    
+                    if (this.x + mx >= 0 && this.x + mx <= WIDTH - this.width) {
+                        this.x += mx;
+                    }
+                    if (this.y + my >= 0 && this.y + my <= HEIGHT - this.height) {
+                        this.y += my;
+                    }
+                }
+                
+                if (this.distance < 100 && this.attackCooldown <= 0) {
+                    for (let i = 0; i < 6; i++) {
+                        const angle = Math.random() * 2 * Math.PI;
+                        const speed = 2 + Math.random() * 2;
+                        this.particles.push({
+                            x: this.x + this.width/2,
+                            y: this.y + this.height/2,
+                            radius: 5 + Math.random() * 5,
+                            dx: Math.cos(angle) * speed,
+                            dy: Math.sin(angle) * speed,
+                            life: 30 + Math.random() * 20
+                        });
+                    }
+                    this.attackCooldown = 30;
+                }
+                
+                if (this.attackCooldown > 0) {
+                    this.attackCooldown--;
+                }
+                
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const p = this.particles[i];
+                    p.x += p.dx;
+                    p.y += p.dy;
+                    p.life--;
+                    if (p.life <= 0) {
+                        this.particles.splice(i, 1);
+                    }
+                }
+            }
+
+            draw(ctx) {
+                const cx = this.x + this.width/2;
+                const cy = this.y + this.height/2;
+                const size = 40 * (1 + Math.sin(this.pulse) * 0.05);
+                
+                // Тень
+                ctx.fillStyle = 'rgba(50, 30, 20, 0.3)';
+                ctx.beginPath();
+                ctx.ellipse(this.x + this.width/2, this.y + this.height - 5, this.width/2 - 10, 7, 0, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Основная слизь
+                const color = this.angry ? '#500000' : '#14141E';
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc(cx, cy, size, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Глаза
+                if (this.angry) {
+                    ctx.fillStyle = '#FF0000';
+                    ctx.beginPath();
+                    ctx.arc(cx - 15, cy - 10, 12, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(cx + 15, cy - 10, 12, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.fillStyle = 'black';
+                    ctx.beginPath();
+                    ctx.arc(cx - 17, cy - 8, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(cx + 13, cy - 8, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    // Злые брови
+                    ctx.strokeStyle = 'black';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(cx - 25, cy - 25);
+                    ctx.lineTo(cx - 5, cy - 20);
+                    ctx.stroke();
+                    ctx.beginPath();
+                    ctx.moveTo(cx + 25, cy - 25);
+                    ctx.lineTo(cx + 5, cy - 20);
+                    ctx.stroke();
+                } else {
+                    ctx.fillStyle = '#646478';
+                    ctx.beginPath();
+                    ctx.arc(cx - 12, cy - 5, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(cx + 12, cy - 5, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                    
+                    ctx.fillStyle = 'black';
+                    ctx.beginPath();
+                    ctx.arc(cx - 14, cy - 3, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(cx + 10, cy - 3, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                // Рот
+                if (this.angry) {
+                    ctx.strokeStyle = '#640000';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy + 15, 20, 0, Math.PI);
+                    ctx.stroke();
+                    
+                    // Зубы
+                    ctx.fillStyle = 'white';
+                    for (let i = -15; i < 20; i += 10) {
+                        ctx.beginPath();
+                        ctx.moveTo(cx + i, cy + 15);
+                        ctx.lineTo(cx + i + 5, cy + 25);
+                        ctx.lineTo(cx + i + 10, cy + 15);
+                        ctx.fill();
+                    }
+                } else {
+                    ctx.strokeStyle = '#1E1E28';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy + 13, 15, 0.1, Math.PI - 0.1);
+                    ctx.stroke();
+                }
+                
+                // Частицы
+                for (const p of this.particles) {
+                    const alpha = p.life / 40;
+                    ctx.fillStyle = this.angry ? `rgba(80, 0, 0, ${alpha})` : `rgba(30, 30, 40, ${alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.radius * alpha, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                // Полоска здоровья босса
+                const barX = WIDTH/2 - 100;
+                const barY = 20;
+                const barWidth = 200;
+                const barHeight = 15;
+                const healthPercent = this.health / this.maxHealth;
+                
+                ctx.fillStyle = '#333';
+                ctx.fillRect(barX - 2, barY - 2, barWidth + 4, barHeight + 4);
+                ctx.fillStyle = 'red';
+                ctx.fillRect(barX, barY, barWidth, barHeight);
+                
+                const healthColor = healthPercent > 0.5 ? 'green' : healthPercent > 0.2 ? 'yellow' : 'red';
+                ctx.fillStyle = healthColor;
+                ctx.fillRect(barX, barY, barWidth * healthPercent, barHeight);
+                
+                ctx.fillStyle = 'white';
+                ctx.font = '14px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText(`ЗЛАЯ СЛИЗЬ ${Math.floor(this.health)}/${Math.floor(this.maxHealth)}`, WIDTH/2, barY + 12);
+            }
+            
+            getRect() {
+                return {x: this.x, y: this.y, width: this.width, height: this.height};
+            }
+        }
+
+        // Проверка столкновения прямоугольников
+        function rectCollide(r1, r2) {
+            return r1.x < r2.x + r2.width &&
+                   r1.x + r1.width > r2.x &&
+                   r1.y < r2.y + r2.height &&
+                   r1.y + r1.height > r2.y;
+        }
+
+        // Основная игра
+        let player = new Cat(50, HEIGHT/2);
+        let boss = new BossSlime(WIDTH - 150, HEIGHT/2 - 50);
+        let healthPacks = [];
+        let packTimer = 0;
+        let timeSurvived = 0;
+        let dodges = 0;
+        let gameOver = false;
+        let victory = false;
+        let keys = {};
+        let frameCount = 0;
+
+        // Генерация деревьев для фона
+        const trees = [];
+        for (let i = 0; i < 20; i++) {
+            trees.push({
+                x: Math.random() * WIDTH,
+                y: Math.random() * HEIGHT,
+                size: 20 + Math.random() * 20,
+                type: Math.random() > 0.5 ? 'round' : 'pine'
+            });
+        }
+
+        function drawBackground() {
+            // Коричневый фон
+            ctx.fillStyle = '#8B5A2B';
+            ctx.fillRect(0, 0, WIDTH, HEIGHT);
+            
+            // Текстура земли
+            for (let i = 0; i < WIDTH; i += 40) {
+                for (let j = 0; j < HEIGHT; j += 40) {
+                    if ((i/40 + j/40) % 2 === 0) {
+                        ctx.fillStyle = '#785028';
+                    } else {
+                        ctx.fillStyle = '#966032';
+                    }
+                    ctx.fillRect(i, j, 40, 40);
+                }
+            }
+            
+            // Деревья
+            for (const tree of trees) {
+                if (tree.type === 'round') {
+                    // Ствол
+                    ctx.fillStyle = '#3D2814';
+                    ctx.fillRect(tree.x - 5, tree.y - 10, 10, 30);
+                    // Крона
+                    ctx.fillStyle = '#1E5020';
+                    ctx.beginPath();
+                    ctx.arc(tree.x, tree.y - 20, tree.size * 0.8, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#143A16';
+                    ctx.beginPath();
+                    ctx.arc(tree.x - 10, tree.y - 15, tree.size * 0.6, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = '#1A4A1C';
+                    ctx.beginPath();
+                    ctx.arc(tree.x + 10, tree.y - 15, tree.size * 0.6, 0, Math.PI * 2);
+                    ctx.fill();
+                } else {
+                    // Ствол
+                    ctx.fillStyle = '#322010';
+                    ctx.fillRect(tree.x - 8, tree.y - 5, 16, 25);
+                    // Крона (ель)
+                    for (let i = 0; i < 3; i++) {
+                        ctx.fillStyle = i === 0 ? '#1A4A1C' : i === 1 ? '#1E5020' : '#143A16';
+                        ctx.beginPath();
+                        ctx.moveTo(tree.x, tree.y - 30 - i * 15);
+                        ctx.lineTo(tree.x - 20 - i * 5, tree.y - 10 - i * 10);
+                        ctx.lineTo(tree.x + 20 + i * 5, tree.y - 10 - i * 10);
+                        ctx.fill();
+                    }
+                }
+            }
+            
+            // Камни
+            for (let i = 0; i < 8; i++) {
+                const x = (i * 137 + 50) % WIDTH;
+                const y = (i * 251 + 30) % HEIGHT;
+                const size = 5 + (i % 10);
+                ctx.fillStyle = '#64503C';
+                ctx.beginPath();
+                ctx.ellipse(x, y, size, size/2, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function gameLoop() {
+            frameCount++;
+            
+            // Обработка ввода
+            if (!gameOver && !victory) {
+                player.move(keys);
+                boss.update(player);
+                
+                // Столкновение с боссом
+                if (player.invincible <= 0 && rectCollide(player.getRect(), boss.getRect())) {
+                    player.health -= 15;
+                    player.invincible = 30;
+                    dodges++;
+                    if (player.health <= 0) {
+                        gameOver = true;
+                        finalTimeSpan.textContent = Math.floor(timeSurvived);
+                        gameOverDiv.style.display = 'flex';
+                    }
+                }
+                
+                // Столкновение с частицами
+                for (let i = boss.particles.length - 1; i >= 0; i--) {
+                    const p = boss.particles[i];
+                    const pr = {x: p.x - p.radius, y: p.y - p.radius, width: p.radius*2, height: p.radius*2};
+                    if (player.invincible <= 0 && rectCollide(player.getRect(), pr)) {
+                        player.health -= 5;
+                        player.invincible = 15;
+                        boss.particles.splice(i, 1);
+                        if (player.health <= 0) {
+                            gameOver = true;
+                            finalTimeSpan.textContent = Math.floor(timeSurvived);
+                            gameOverDiv.style.display = 'flex';
+                        }
+                    }
+                }
+                
+                // Спавн аптечек
+                packTimer += 1/60;
+                if (packTimer > 15 && healthPacks.length < 3) {
+                    healthPacks.push({
+                        x: 50 + Math.random() * (WIDTH - 100),
+                        y: 50 + Math.random() * (HEIGHT - 100),
+                        width: 25,
+                        height: 25,
+                        animation: 0,
+                        active: true
+                    });
+                    packTimer = 0;
+                }
+                
+                // Обновление аптечек
+                for (let i = healthPacks.length - 1; i >= 0; i--) {
+                    const pack = healthPacks[i];
+                    pack.animation += 0.05;
+                    
+                    const pr = {x: pack.x, y: pack.y, width: pack.width, height: pack.height};
+                    if (pack.active && rectCollide(player.getRect(), pr)) {
+                        player.health = Math.min(player.health + 30, player.maxHealth);
+                        healthPacks.splice(i, 1);
+                    }
+                }
+                
+                // Победа
+                if (boss.health <= 0) {
+                    victory = true;
+                    victoryTimeSpan.textContent = Math.floor(timeSurvived);
+                    victoryDodgesSpan.textContent = dodges;
+                    victoryDiv.style.display = 'flex';
+                }
+                
+                timeSurvived += 1/60;
+            }
+            
+            // Отрисовка
+            drawBackground();
+            
+            // Аптечки
+            for (const pack of healthPacks) {
+                const cx = pack.x + pack.width/2;
+                const cy = pack.y + pack.height/2;
+                const bob = Math.sin(pack.animation) * 3;
+                
+                ctx.fillStyle = 'white';
+                ctx.fillRect(cx - 12, cy - 8 + bob, 24, 16);
+                ctx.fillStyle = 'red';
+                ctx.fillRect(cx - 8, cy - 4 + bob, 16, 8);
+                ctx.fillRect(cx - 4, cy - 8 + bob, 8, 16);
+                
+                ctx.fillStyle = 'white';
+                ctx.font = '12px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('Аптечка', cx, cy + 25 + bob);
+            }
+            
+            boss.draw(ctx);
+            player.draw(ctx);
+            
+            // UI обновление
+            healthSpan.textContent = Math.floor(player.health);
+            timeSpan.textContent = Math.floor(timeSurvived);
+            dodgesSpan.textContent = dodges;
+            
+            // Предупреждение
+            if (boss.distance < 150 && !gameOver && !victory) {
+                warningDiv.style.display = 'block';
+            } else {
+                warningDiv.style.display = 'none';
+            }
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Управление
+        document.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            
+            if (e.code === 'Space') {
+                e.preventDefault();
+                if (!gameOver && !victory) {
+                    player.dash();
+                }
+            }
+            
+            if (e.code === 'KeyR') {
+                if (gameOver || victory) {
+                    // Перезапуск
+                    player = new Cat(50, HEIGHT/2);
+                    boss = new BossSlime(WIDTH - 150, HEIGHT/2 - 50);
+                    healthPacks = [];
+                    packTimer = 0;
+                    timeSurvived = 0;
+                    dodges = 0;
+                    gameOver = false;
+                    victory = false;
+                    gameOverDiv.style.display = 'none';
+                    victoryDiv.style.display = 'none';
+                    warningDiv.style.display = 'none';
+                }
+            }
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        // Старт игры
+        gameLoop();
+
+        // Адаптация размера canvas
+        function resizeCanvas() {
+            const container = document.getElementById('gameContainer');
+            const maxWidth = window.innerWidth - 20;
+            const maxHeight = window.innerHeight - 20;
+            const aspect = 800 / 600;
+            
+            let width = maxWidth;
+            let height = width / aspect;
+            
+            if (height > maxHeight) {
+                height = maxHeight;
+                width = height * aspect;
+            }
+            
+            canvas.style.width = Math.floor(width) + 'px';
+            canvas.style.height = Math.floor(height) + 'px';
+        }
+        
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+    </script>
+</body>
+</html>
